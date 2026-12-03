@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Environment & Credential files
+cred.env
+*.env
+.env*
+
+# Logs & OS junk
+npm-debug.log*
+.DS_Store
