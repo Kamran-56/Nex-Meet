@@ -18,7 +18,7 @@ import server from "../environment/server.js";
 
 const server_url = server;
 
-var connections = {};
+var connections = {};   //It is an object that stores peer connections for different participants.
 
 const peerConfigConnections = {
     iceServers: [
@@ -30,12 +30,11 @@ const peerConfigConnections = {
 
 export default function VideoMeet() {
 
-    var socketRef = useRef();  //Stores the Socket.IO client connection.
-    var socketIdRef = useRef();  //Stores the unique socket ID assigned to the current participant.
+    var socketRef = useRef();  //Stores the Socket.IO client connection
+    var socketIdRef = useRef();  //Stores the unique socket ID assigned to the current participant
 
-    let localVideoref = useRef(); //This is a reference to our own video HTML element.
+    let localVideoref = useRef(); //This is a reference to our own video HTML element
 
-    const videoRef = useRef([]);  //This will maintain references to information about remote video participants.
 
 
     //Camera and microphone states
@@ -62,135 +61,174 @@ export default function VideoMeet() {
     let [videos, setVideos] = useState([]);    //This state stores video streams received from other participants.
     //React will use this array to render multiple remote video elements.
 
+    const [localStream, setLocalStream] = useState(null);   //we need a variable to hold our local stream
+
+    
+    const remoteVideoRef = useRef(null);  //we need a reference to the video element where the remote participant's video will appear
+    const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
+
 
     const getPermissions = async () => {
-    try {
-        const videoPermission = await navigator.mediaDevices.getUserMedia({
-            video: true
-        });
+        try {
+            const videoPermission = await navigator.mediaDevices.getUserMedia({
+                video: true
+            });
 
-        if (videoPermission) {
-            setVideoAvailable(true);
-            console.log("Video permission granted");
+            if (videoPermission) {
+                setVideoAvailable(true);
+                console.log("Video permission granted");
+            }
+
+            const audioPermission = await navigator.mediaDevices.getUserMedia({
+                audio: true
+            });
+
+            if (audioPermission) {
+                setAudioAvailable(true);
+                console.log("Audio permission granted");
+            }
+
+        } catch (error) {
+            console.log(error);
+        }
+    };
+
+    useEffect(() => {
+        getPermissions();     ///We want to request permissions when the component mounts, not every time the component renders.
+    }, []);
+
+
+
+
+    let getUserMedia = () => {
+
+        if ((video && videoAvailable) || (audio && audioAvailable)) {
+
+            navigator.mediaDevices.getUserMedia({          //This returns a Promise that resolves to a MediaStream
+                video: video,
+                audio: audio
+            })
+                .then(getUserMediaSuccess)
+                .catch((e) => console.log(e));
+
         }
 
-        const audioPermission = await navigator.mediaDevices.getUserMedia({
-            audio: true
-        });
+    };
 
-        if (audioPermission) {
-            setAudioAvailable(true);
-            console.log("Audio permission granted");
+    let getUserMediaSuccess = (stream) => {
+
+        window.localStream = stream;
+
+        setLocalStream(stream);
+
+        localVideoref.current.srcObject = stream;
+
+    };
+    useEffect(() => {
+
+        if (video !== undefined && audio !== undefined) {
+            getUserMedia();
         }
 
-    } catch (error) {
-        console.log(error);
+    }, [video, audio]);
+
+    let connect = () => {
+
+        setAskForUsername(false);
+
+        getMedia();
+
+    };
+
+    let getMedia = () => {
+
+        setVideo(videoAvailable);
+
+        setAudio(audioAvailable);
+
+        connectToSocketServer();
+
+    };
+
+    const connectToSocketServer = () => {
+        socketRef.current = io(server_url);
+
+        socketRef.current.on("connect", () => {
+            socketIdRef.current = socketRef.current.id;
+
+            console.log("Connected:", socketIdRef.current);
+            console.log("URL :", window.location.href);
+
+            socketRef.current.emit("join-call", window.location.href);
+        });
+
+        socketRef.current.on("user-joined", (id, clients) => {
+            console.log("User joined:", id);
+            console.log("Participants:", clients);
+        });
+
+    };
+
+    const createPeerConnection = (remoteSocketId) => {
+
+        const peerConnection = new RTCPeerConnection(peerConfigConnections);   //create a new WebRTC peer connection
+
+        connections[remoteSocketId] = peerConnection;
+
+        localStream.getTracks().forEach((track) => {
+            peerConnection.addTrack(track, localStream);
+        });
+
+
+        peerConnection.ontrack = (event) => {   //Whenever a remote media track arrives through this peer connection, this function executes
+        console.log("Remote track received:", event);
+            const remoteStream = event.streams[0];
+        setRemoteStreams((prev) => (
+            {...prev, [remoteSocketId]: remoteStream}
+        ));
     }
-};
 
-useEffect(() => {
-    getPermissions();     ///We want to request permissions when the component mounts, not every time the component renders.
-}, []);
+        return peerConnection;
+    };
 
-
-
-
-let getUserMedia = () => {
-
-    if ((video && videoAvailable) || (audio && audioAvailable)) {
-
-        navigator.mediaDevices.getUserMedia({
-            video: video,
-            audio: audio
-        })
-        .then(getUserMediaSuccess)
-        .catch((e) => console.log(e));
-
-    }
-
-};
-
-let getUserMediaSuccess = (stream) => {
-
-    window.localStream = stream;
-
-    localVideoref.current.srcObject = stream;
-
-};
-useEffect(() => {
-
-    if (video !== undefined && audio !== undefined) {
-        getUserMedia();
-    }
-
-}, [video, audio]);
-
-let connect = () => {
-
-    setAskForUsername(false);
-
-    getMedia();
-
-};
-
-let getMedia = () => {
-
-    setVideo(videoAvailable);
-
-    setAudio(audioAvailable);
-
-    connectToSocketServer();
-
-};
-
-const connectToSocketServer = () => {
-    socketRef.current = io(server_url);
-
-    socketRef.current.on("connect", () => {
-        socketIdRef.current = socketRef.current.id;
-
-        console.log("Connected:", socketIdRef.current);
-        console.log("URL :", window.location.href);
-
-        socketRef.current.emit("join-call", window.location.href);
-    });
-};
+    
 
     return (
-    <div>
-
-        {askForUsername === true ? (
-            <div>
-                <h2>Enter into Lobby</h2>
-
-                <TextField
-                    label="Username"
-                    value={username}
-                    onChange={e => setUsername(e.target.value)}
-                />
-
-                <Button
-                    variant="contained"
-                    onClick={connect}
-                >
-                    Connect
-                </Button>
-            </div>
-        ) : (
-            <div>
-                Meeting Started
-            </div>
-        )}
-
         <div>
-            <video
-                ref={localVideoref}
-                autoPlay
-                muted
-                playsInline
-            />
-        </div>
 
-    </div>
-);
+            {askForUsername === true ? (
+                <div>
+                    <h2>Enter into Lobby</h2>
+
+                    <TextField
+                        label="Username"
+                        value={username}
+                        onChange={e => setUsername(e.target.value)}
+                    />
+
+                    <Button
+                        variant="contained"
+                        onClick={connect}
+                    >
+                        Connect
+                    </Button>
+                </div>
+            ) : (
+                <div>
+                    Meeting Started
+                </div>
+            )}
+
+            <div>
+                <video
+                    ref={localVideoref}
+                    autoPlay
+                    muted
+                    playsInline
+                />
+            </div>
+
+        </div>
+    );
+    
 }
