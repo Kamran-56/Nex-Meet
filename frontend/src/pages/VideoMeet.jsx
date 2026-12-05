@@ -19,6 +19,7 @@ import server from "../environment/server.js";
 const server_url = server;
 
 var connections = {};   //It is an object that stores peer connections for different participants.
+var pendingCandidates = {};
 
 const peerConfigConnections = {
     iceServers: [
@@ -63,7 +64,7 @@ export default function VideoMeet() {
 
     const [localStream, setLocalStream] = useState(null);   //we need a variable to hold our local stream
 
-    
+
     const remoteVideoRef = useRef(null);  //we need a reference to the video element where the remote participant's video will appear
     const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
 
@@ -162,12 +163,98 @@ export default function VideoMeet() {
             socketRef.current.emit("join-call", window.location.href);
         });
 
-        socketRef.current.on("user-joined", (id, clients) => {
+
+        socketRef.current.on("user-joined", async (id, clients) => {
             console.log("User joined:", id);
             console.log("Participants:", clients);
+
+            const peerConnection = createPeerConnection(id);
+
+            const offer = await peerConnection.createOffer();
+
+            await peerConnection.setLocalDescription(offer);
+
+            socketRef.current.emit("signal", id, {
+                type: "offer",
+                description: peerConnection.localDescription
+            });
+
+        });
+
+        socketRef.current.on("signal", async (fromId, message) => {
+
+            if (message.type === "offer") {
+
+                const peerConnection = createPeerConnection(fromId);
+
+                await peerConnection.setRemoteDescription(
+
+                    new RTCSessionDescription(message.description)
+                );
+
+                await addPendingCandidates(peerConnection, fromId);
+
+
+                const answer = await peerConnection.createAnswer();
+
+                await peerConnection.setLocalDescription(answer);
+
+                socketRef.current.emit("signal", fromId, {
+                    type: "answer",
+                    description: peerConnection.localDescription
+                });
+
+            }
+
+            else if (message.type === "answer") {
+
+                const peerConnection = connections[fromId];
+
+                await peerConnection.setRemoteDescription(
+                    new RTCSessionDescription(message.description)
+                );
+
+                await addPendingCandidates(peerConnection, fromId);
+
+            }
+
+            else if (message.type === "candidate") {
+
+                const peerConnection = connections[fromId];
+
+                if (peerConnection && peerConnection.remoteDescription) {
+
+                    await peerConnection.addIceCandidate(new RTCIceCandidate(message.candidate));
+
+                } else {
+
+                    if (!pendingCandidates[fromId]) {
+                        pendingCandidates[fromId] = [];
+                    }
+
+                    pendingCandidates[fromId].push(message.candidate);
+                }
+            }
+
         });
 
     };
+
+    const addPendingCandidates = async (peerConnection, fromId) => {
+
+        if (pendingCandidates[fromId]) {
+
+            for (const candidate of pendingCandidates[fromId]) {
+                await peerConnection.addIceCandidate(
+                    new RTCIceCandidate(candidate)
+                );
+            }
+
+            delete pendingCandidates[fromId];
+        }
+    };
+
+
 
     const createPeerConnection = (remoteSocketId) => {
 
@@ -181,17 +268,31 @@ export default function VideoMeet() {
 
 
         peerConnection.ontrack = (event) => {   //Whenever a remote media track arrives through this peer connection, this function executes
-        console.log("Remote track received:", event);
+            console.log("Remote track received:", event);
             const remoteStream = event.streams[0];
-        setRemoteStreams((prev) => (
-            {...prev, [remoteSocketId]: remoteStream}
-        ));
-    }
+            setRemoteStreams((prev) => (
+                { ...prev, [remoteSocketId]: remoteStream }
+            ));
+        };
+
+
+        peerConnection.onicecandidate = (event) => {
+
+            if (event.candidate) {
+
+                socketRef.current.emit("signal", remoteSocketId, {    //The intended receiver
+                    type: "candidate",
+                    candidate: event.candidate.toJSON()
+                });
+
+            }
+
+        };
 
         return peerConnection;
     };
 
-    
+
 
     return (
         <div>
@@ -230,5 +331,5 @@ export default function VideoMeet() {
 
         </div>
     );
-    
+
 }
