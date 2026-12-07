@@ -1,11 +1,11 @@
 import { Server } from "socket.io";
- 
+
 let connections = {};  //Keeps track of connected users and their socket IDs.
 let messages = {};    //Stores messages associated with a meeting or room.
 let timeOnline = {};  //Tracks when users joined, so we can calculate their online duration.
 
 
- //It initializes Socket.IO and attaches it to your existing HTTP server.
+//It initializes Socket.IO and attaches it to your existing HTTP server.
 //Now your server can handle:
 //Normal HTTP requests through Express.Real-time socket connections through Socket.IO.
 
@@ -37,8 +37,10 @@ export const connectToSocket = (server) => {
             //     io.to(elem)
             // })
 
-            for (let a = 0; a < connections[path].length; a++) {      //Notify participants that someone has joined
-                io.to(connections[path][a]).emit("user-joined", socket.id, connections[path])
+            for (let a = 0; a < connections[path].length; a++) {
+                if (connections[path][a] !== socket.id) {
+                    io.to(connections[path][a]).emit("user-joined", socket.id, connections[path]);     
+                }
             }
 
             if (messages[path] !== undefined) {               //Sending previous chat messages to a newly joined user

@@ -29,6 +29,24 @@ const peerConfigConnections = {
     ]
 };
 
+function RemoteVideo({ stream }) {
+    const videoRef = useRef(null);
+
+    useEffect(() => {
+        if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+        }
+    }, [stream]);
+
+    return (
+        <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+        />
+    );
+}
+
 export default function VideoMeet() {
 
     var socketRef = useRef();  //Stores the Socket.IO client connection
@@ -36,7 +54,9 @@ export default function VideoMeet() {
 
     let localVideoref = useRef(); //This is a reference to our own video HTML element
 
+    const localStreamRef = useRef(null);  //gives us immediate access to the latest stream without depending on React's asynchronous state update
 
+    const messagesEndRef = useRef(null);   //We'll use this reference for automatic scrolling
 
     //Camera and microphone states
     let [videoAvailable, setVideoAvailable] = useState(true);   //	Whether camera access is available.
@@ -44,6 +64,9 @@ export default function VideoMeet() {
 
     let [video, setVideo] = useState([]);                       //Whether the camera should currently be enabled.
     let [audio, setAudio] = useState();
+
+    const [isAudioOn, setIsAudioOn] = useState(true);
+    const [isVideoOn, setIsVideoOn] = useState(true);         //These states represent the current microphone and camera status
 
     //Screen-sharing states
     let [screen, setScreen] = useState();  //Whether the browser supports screen capture
@@ -65,9 +88,21 @@ export default function VideoMeet() {
     const [localStream, setLocalStream] = useState(null);   //we need a variable to hold our local stream
 
 
-    const remoteVideoRef = useRef(null);  //we need a reference to the video element where the remote participant's video will appear
     const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
 
+
+
+    const sendMessage = () => {
+
+        if (message.trim() !== "") {
+
+            socketRef.current.emit("chat-message", message, username);
+
+            setMessage("");
+
+        }
+
+    };
 
     const getPermissions = async () => {
         try {
@@ -98,6 +133,20 @@ export default function VideoMeet() {
         getPermissions();     ///We want to request permissions when the component mounts, not every time the component renders.
     }, []);
 
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({   //moves the chat view to the latest message.
+            behavior: "smooth"
+        });
+    }, [messages]);
+
+    useEffect(() => {
+
+        if (video !== undefined && audio !== undefined) {
+            getUserMedia();
+        }
+
+    }, [video, audio]);
+
 
 
 
@@ -117,21 +166,20 @@ export default function VideoMeet() {
     };
 
     let getUserMediaSuccess = (stream) => {
-
         window.localStream = stream;
 
+        setIsAudioOn(stream.getAudioTracks().some(track => track.enabled));
+        setIsVideoOn(stream.getVideoTracks().some(track => track.enabled));
+
+        localStreamRef.current = stream;
         setLocalStream(stream);
 
         localVideoref.current.srcObject = stream;
 
+        connectToSocketServer();
+
     };
-    useEffect(() => {
 
-        if (video !== undefined && audio !== undefined) {
-            getUserMedia();
-        }
-
-    }, [video, audio]);
 
     let connect = () => {
 
@@ -142,13 +190,9 @@ export default function VideoMeet() {
     };
 
     let getMedia = () => {
-
         setVideo(videoAvailable);
-
         setAudio(audioAvailable);
-
-        connectToSocketServer();
-
+        //removed connectToSocketServer() from here because the media stream is not ready yet
     };
 
     const connectToSocketServer = () => {
@@ -178,6 +222,36 @@ export default function VideoMeet() {
                 type: "offer",
                 description: peerConnection.localDescription
             });
+
+        });
+
+
+        socketRef.current.on("user-left", (id) => {
+
+            if (connections[id]) {
+                connections[id].close();
+                delete connections[id];
+            }
+
+            setRemoteStreams((prev) => {
+                const updatedStreams = { ...prev };
+                delete updatedStreams[id];
+                return updatedStreams;
+            });
+
+        });
+
+
+        socketRef.current.on("chat-message", (data, sender, socketIdSender) => {
+
+            setMessages((prevMessages) => [
+                ...prevMessages,
+                {
+                    sender: sender,
+                    data: data,
+                    socketIdSender: socketIdSender
+                }
+            ]);
 
         });
 
@@ -261,9 +335,10 @@ export default function VideoMeet() {
         const peerConnection = new RTCPeerConnection(peerConfigConnections);   //create a new WebRTC peer connection
 
         connections[remoteSocketId] = peerConnection;
+        console.log("-------------Peer connection created for:", remoteSocketId, "--------------connection object:", connections);
 
-        localStream.getTracks().forEach((track) => {
-            peerConnection.addTrack(track, localStream);
+        localStreamRef.current.getTracks().forEach((track) => {
+            peerConnection.addTrack(track, localStreamRef.current);
         });
 
 
@@ -292,6 +367,34 @@ export default function VideoMeet() {
         return peerConnection;
     };
 
+    const toggleAudio = () => {
+        const audioTracks = localStreamRef.current?.getAudioTracks();
+
+        if (!audioTracks || audioTracks.length === 0) return;
+
+        const newStatus = !isAudioOn;
+
+        audioTracks.forEach((track) => {
+            track.enabled = newStatus;
+        });
+
+        setIsAudioOn(newStatus);
+    };
+
+    const toggleVideo = () => {
+        const videoTracks = localStreamRef.current?.getVideoTracks();
+
+        if (!videoTracks || videoTracks.length === 0) return;
+
+        const newStatus = !isVideoOn;
+
+        videoTracks.forEach((track) => {
+            track.enabled = newStatus;
+        });
+
+        setIsVideoOn(newStatus);
+    };
+
 
 
     return (
@@ -317,6 +420,58 @@ export default function VideoMeet() {
             ) : (
                 <div>
                     Meeting Started
+
+                    <div>
+                        <h3>Chat</h3>
+
+                        <div>
+                            {messages.map((item, index) => {
+
+                                const isMyMessage = item.socketIdSender === socketIdRef.current;
+
+                                return (
+                                    <div
+                                        key={index}        //We use key={index} because React needs a unique identifier for each element in a list when rendering it with .map().
+                                        style={{
+                                            display: "flex",
+                                            justifyContent: isMyMessage ? "flex-end" : "flex-start",
+                                            margin: "10px"
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                backgroundColor: isMyMessage ? "#DCF8C6" : "#E5E5EA",
+                                                padding: "10px",
+                                                borderRadius: "10px",
+                                                maxWidth: "70%"
+                                            }}
+                                        >
+                                            <strong>{isMyMessage ? "You" : item.sender}</strong>
+                                            <p>{item.data}</p>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+
+                            <div ref={messagesEndRef} />
+                        </div>
+
+                        <div>
+                            <TextField
+                                value={message}
+                                onChange={(e) => setMessage(e.target.value)}
+                                label="Type a message"
+                                fullWidth
+                            />
+
+                            <Button
+                                variant="contained"
+                                onClick={sendMessage}
+                            >
+                                Send
+                            </Button>
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -327,6 +482,28 @@ export default function VideoMeet() {
                     muted
                     playsInline
                 />
+                <Button
+                    variant="contained"
+                    onClick={toggleAudio}
+                >
+                    {isAudioOn ? "Mute Microphone" : "Unmute Microphone"}
+                </Button>
+
+                <Button
+                    variant="contained"
+                    onClick={toggleVideo}
+                >
+                    {isVideoOn ? "Turn Camera Off" : "Turn Camera On"}
+                </Button>
+            </div>
+
+            <div>
+                {Object.entries(remoteStreams).map(([socketId, stream]) => (
+                    <RemoteVideo
+                        key={socketId}
+                        stream={stream}
+                    />
+                ))}
             </div>
 
         </div>
