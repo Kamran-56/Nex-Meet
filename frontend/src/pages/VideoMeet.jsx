@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import io from "socket.io-client";
+import "../styles/videoMeet.css";
 
 import { Badge, IconButton, TextField, Button } from '@mui/material';
 
@@ -69,14 +70,15 @@ export default function VideoMeet() {
     const [isVideoOn, setIsVideoOn] = useState(true);         //These states represent the current microphone and camera status
 
     //Screen-sharing states
-    let [screen, setScreen] = useState();  //Whether the browser supports screen capture
-    let [screenAvailable, setScreenAvailable] = useState(); //Whether the participant wants to share their screen
+    const screenStreamRef = useRef(null);  //screenStreamRef stores the screen-sharing stream.
+    const [isScreenSharing, setIsScreenSharing] = useState(false); //isScreenSharing tells React whether screen sharing is currently active..
 
     //Chat states
     let [messages, setMessages] = useState([]);
     let [message, setMessage] = useState("");
     let [newMessages, setNewMessages] = useState(3);
-    let [showModal, setModal] = useState(true);
+let [showModal, setModal] = useState(false);
+const [isTyping, setIsTyping] = useState(false);
 
     //. Username states
     let [askForUsername, setAskForUsername] = useState(true);  //Controls whether the username screen is displayed.
@@ -89,12 +91,12 @@ export default function VideoMeet() {
 
 
     const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
-
+    const [remoteUsers, setRemoteUsers] = useState({});
 
 
     const sendMessage = () => {
 
-        if (message.trim() !== "") {
+        if (message.trim() !== "" && socketRef.current?.connected) {  //It checks whether the socket exists and is connected before attempting to send a message
 
             socketRef.current.emit("chat-message", message, username);
 
@@ -148,6 +150,34 @@ export default function VideoMeet() {
     }, [video, audio]);
 
 
+    const toggleAudio = () => {
+        const audioTracks = localStreamRef.current?.getAudioTracks();
+
+        if (!audioTracks || audioTracks.length === 0) return;
+
+        const newStatus = !isAudioOn;
+
+        audioTracks.forEach((track) => {
+            track.enabled = newStatus;
+        });
+
+        setIsAudioOn(newStatus);
+    };
+
+    const toggleVideo = () => {
+        const videoTracks = localStreamRef.current?.getVideoTracks();
+
+        if (!videoTracks || videoTracks.length === 0) return;
+
+        const newStatus = !isVideoOn;
+
+        videoTracks.forEach((track) => {
+            track.enabled = newStatus;
+        });
+
+        setIsVideoOn(newStatus);
+    };
+
 
 
     let getUserMedia = () => {
@@ -195,6 +225,7 @@ export default function VideoMeet() {
         //removed connectToSocketServer() from here because the media stream is not ready yet
     };
 
+
     const connectToSocketServer = () => {
         socketRef.current = io(server_url);
 
@@ -204,11 +235,15 @@ export default function VideoMeet() {
             console.log("Connected:", socketIdRef.current);
             console.log("URL :", window.location.href);
 
-            socketRef.current.emit("join-call", window.location.href);
+            socketRef.current.emit("join-call", window.location.href, username);
         });
 
 
-        socketRef.current.on("user-joined", async (id, clients) => {
+        socketRef.current.on("user-joined", async (id, clients, joinedUsername) => {
+    setRemoteUsers(prev => ({
+        ...prev,
+        [id]: joinedUsername
+    }));
             console.log("User joined:", id);
             console.log("Participants:", clients);
 
@@ -225,6 +260,16 @@ export default function VideoMeet() {
 
         });
 
+        socketRef.current.on("existing-users", (users) => {   //When someone joins a meeting, they also need to know the names and IDs of participants who were already there
+    const usersObject = {};
+
+    users.forEach(({ socketId, username }) => {
+        usersObject[socketId] = username;
+    });
+
+    setRemoteUsers(usersObject);
+});
+
 
         socketRef.current.on("user-left", (id) => {
 
@@ -238,6 +283,12 @@ export default function VideoMeet() {
                 delete updatedStreams[id];
                 return updatedStreams;
             });
+
+            setRemoteUsers(prev => {
+    const updatedUsers = { ...prev };
+    delete updatedUsers[id];
+    return updatedUsers;
+});
 
         });
 
@@ -337,9 +388,24 @@ export default function VideoMeet() {
         connections[remoteSocketId] = peerConnection;
         console.log("-------------Peer connection created for:", remoteSocketId, "--------------connection object:", connections);
 
-        localStreamRef.current.getTracks().forEach((track) => {
-            peerConnection.addTrack(track, localStreamRef.current);
-        });
+        const cameraStream = localStreamRef.current;
+
+        const screenStream = screenStreamRef.current;
+
+        const videoTrack = (screenStream?.getVideoTracks()[0]) || (cameraStream?.getVideoTracks()[0]);
+
+        if (videoTrack) {
+            peerConnection.addTrack(videoTrack, cameraStream);
+        }
+
+        cameraStream?.getAudioTracks().forEach((track) => {
+            peerConnection.addTrack(track, cameraStream);
+        })
+
+
+        // localStreamRef.current.getTracks().forEach((track) => {
+        //     peerConnection.addTrack(track, localStreamRef.current);
+        // });
 
 
         peerConnection.ontrack = (event) => {   //Whenever a remote media track arrives through this peer connection, this function executes
@@ -367,146 +433,326 @@ export default function VideoMeet() {
         return peerConnection;
     };
 
-    const toggleAudio = () => {
-        const audioTracks = localStreamRef.current?.getAudioTracks();
+    //----Screen sharing functions
+    const replaceVideoTrack = async (newTrack) => {
+        for (const peerConnection of Object.values(connections)) {
+            const videoSender = peerConnection
+                .getSenders()
+                .find(sender => sender.track?.kind === "video");
 
-        if (!audioTracks || audioTracks.length === 0) return;
-
-        const newStatus = !isAudioOn;
-
-        audioTracks.forEach((track) => {
-            track.enabled = newStatus;
-        });
-
-        setIsAudioOn(newStatus);
+            if (videoSender) {
+                await videoSender.replaceTrack(newTrack);
+            }
+        }
     };
 
-    const toggleVideo = () => {
-        const videoTracks = localStreamRef.current?.getVideoTracks();
+    const startScreenShare = async () => {
+        try {
+            const screenStream = await navigator.mediaDevices.getDisplayMedia({
+                video: true
+            });
 
-        if (!videoTracks || videoTracks.length === 0) return;
+            const screenTrack = screenStream.getVideoTracks()[0];
 
-        const newStatus = !isVideoOn;
+            screenStreamRef.current = screenStream;
 
-        videoTracks.forEach((track) => {
-            track.enabled = newStatus;
+            if (localVideoref.current) {
+                localVideoref.current.srcObject = screenStream;
+            }
+
+            await replaceVideoTrack(screenTrack);
+
+            screenTrack.onended = () => {
+                stopScreenShare();
+            };
+
+            setIsScreenSharing(true);
+
+        } catch (error) {
+            console.error("Error sharing screen:", error);
+        }
+    };
+
+    const stopScreenShare = async () => {
+        const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+
+        if (!cameraTrack) return;
+
+        await replaceVideoTrack(cameraTrack);
+
+        if (localVideoref.current) {
+            localVideoref.current.srcObject = localStreamRef.current;
+        }
+
+        screenStreamRef.current?.getTracks().forEach((track) => {
+            track.stop();
         });
 
-        setIsVideoOn(newStatus);
+        screenStreamRef.current = null;
+
+        setIsScreenSharing(false);
     };
 
 
+const leaveMeeting = () => {
 
-    return (
-        <div>
+    localStreamRef.current?.getTracks().forEach((track) => {
+        track.stop();
+    });
 
-            {askForUsername === true ? (
-                <div>
-                    <h2>Enter into Lobby</h2>
+    screenStreamRef.current?.getTracks().forEach((track) => {
+        track.stop();
+    });
 
-                    <TextField
-                        label="Username"
-                        value={username}
-                        onChange={e => setUsername(e.target.value)}
-                    />
+    Object.values(connections).forEach((peerConnection) => {
+    peerConnection.close();
 
-                    <Button
-                        variant="contained"
-                        onClick={connect}
-                    >
-                        Connect
-                    </Button>
-                </div>
-            ) : (
-                <div>
-                    Meeting Started
+    
+});
 
-                    <div>
-                        <h3>Chat</h3>
+connections = {};
+if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+    }
 
-                        <div>
-                            {messages.map((item, index) => {
+localStreamRef.current = null;
+screenStreamRef.current = null;
 
-                                const isMyMessage = item.socketIdSender === socketIdRef.current;
+if (localVideoref.current) {
+    localVideoref.current.srcObject = null;
+}
 
-                                return (
-                                    <div
-                                        key={index}        //We use key={index} because React needs a unique identifier for each element in a list when rendering it with .map().
-                                        style={{
-                                            display: "flex",
-                                            justifyContent: isMyMessage ? "flex-end" : "flex-start",
-                                            margin: "10px"
-                                        }}
-                                    >
+setLocalStream(null);
+setRemoteStreams({});
+setRemoteUsers({});
+setVideos([]);
+setIsScreenSharing(false);
+setVideo(undefined);
+setAudio(undefined); //Reset video and audio states when leaving because When reconnecting: getMedia() tries to set video and audio to the same values they already had
+setAskForUsername(true);  //When we set askForUsername to true, React renders the lobby again
+};
+
+
+
+    
+return (
+    <div className="meeting-app">
+
+        {askForUsername ? (
+
+            <div className="lobby-container">
+                <h2>Enter into Nex-Meet</h2>
+
+                <TextField
+    label="Username"
+    value={username}
+    onChange={e => {
+        setUsername(e.target.value);
+        setIsTyping(e.target.value.length > 0);
+    }}
+    sx={{
+        input: {
+            color: "white"
+        },
+         label: {
+            color : "white"
+        },
+        "& label.Mui-focused": { color: "white" },
+        "& .MuiOutlinedInput-root": {
+            "& fieldset": {
+                borderColor:"white"
+            },
+            "&:hover fieldset": {
+                borderColor: "white"
+            },
+            "&.Mui-focused fieldset": {
+                borderColor: "white"
+            }
+        }
+    }}
+/>
+
+                <Button
+    variant="outlined"
+    onClick={connect}
+    disabled={!username.trim()}
+    sx={{
+        color: "white",
+        borderColor: isTyping ? "skyblue" : "white",
+        backgroundColor: isTyping ? "#0485ee" : "transparent",
+        "&:hover": {
+            backgroundColor: isTyping ? "#00aeff" : "rgba(255,255,255,0.1)",
+            borderColor: "#79d5ff"
+        },
+        "&.Mui-disabled": {
+            color: "white",
+            borderColor: "white"
+        }
+    }}
+>
+    Connect
+</Button>
+            </div>
+
+        ) : (
+
+            <div className="meeting-screen">
+
+                {/* Remote participants area */}
+                <div className="meeting-stage">
+
+                    <div className="remote-grid">
+
+                        {Object.entries(remoteStreams).map(([socketId, stream]) => (
+
+                            <div className="video-tile" key={socketId}>
+
+                                <RemoteVideo stream={stream} />
+
+                                <div className="participant-info">
+                                    <span>
+                                        {remoteUsers[socketId] || "Unknown participant"}
+                                    </span>
+
+                                    <small>ID: {socketId}</small>
+                                </div>
+
+                            </div>
+
+                        ))}
+
+                    </div>
+
+                    {/* Local video preview */}
+                    <div className="local-video-tile">
+
+                        <video
+                            ref={localVideoref}
+                            autoPlay
+                            muted
+                            playsInline
+                        />
+
+                        <div className="participant-info">
+                            <span>{username} (You)</span>
+                            <small>ID: {socketIdRef.current}</small>
+                        </div>
+
+                    </div>
+
+                    {/* Chat panel */}
+                    {showModal && (
+
+                        <div className="chat-panel">
+
+                            <h3>Meeting Chat</h3>
+
+                            <div className="chat-messages">
+
+                                {messages.map((item, index) => {
+
+                                    const isMyMessage =
+                                        item.socketIdSender === socketIdRef.current;
+
+                                    return (
                                         <div
-                                            style={{
-                                                backgroundColor: isMyMessage ? "#DCF8C6" : "#E5E5EA",
-                                                padding: "10px",
-                                                borderRadius: "10px",
-                                                maxWidth: "70%"
-                                            }}
+                                            key={index}
+                                            className={`chat-message ${
+                                                isMyMessage ? "my-message" : "other-message"
+                                            }`}
                                         >
-                                            <strong>{isMyMessage ? "You" : item.sender}</strong>
+                                            <strong>
+                                                {isMyMessage ? "You" : item.sender}
+                                            </strong>
+
                                             <p>{item.data}</p>
                                         </div>
-                                    </div>
-                                );
-                            })}
+                                    );
 
-                            <div ref={messagesEndRef} />
+                                })}
+
+                                <div ref={messagesEndRef} />
+
+                            </div>
+
+                            <div className="chat-input">
+
+                                <TextField
+                                    value={message}
+                                    onChange={(e) => setMessage(e.target.value)}
+                                    placeholder="Type a message..."
+                                    fullWidth
+                                    size="small"
+                                />
+
+                                <Button
+                                    variant="contained"
+                                    onClick={sendMessage}
+                                >
+                                    Send
+                                </Button>
+
+                            </div>
+
                         </div>
 
-                        <div>
-                            <TextField
-                                value={message}
-                                onChange={(e) => setMessage(e.target.value)}
-                                label="Type a message"
-                                fullWidth
-                            />
+                    )}
 
-                            <Button
-                                variant="contained"
-                                onClick={sendMessage}
-                            >
-                                Send
-                            </Button>
-                        </div>
-                    </div>
                 </div>
-            )}
 
-            <div>
-                <video
-                    ref={localVideoref}
-                    autoPlay
-                    muted
-                    playsInline
-                />
-                <Button
-                    variant="contained"
-                    onClick={toggleAudio}
-                >
-                    {isAudioOn ? "Mute Microphone" : "Unmute Microphone"}
-                </Button>
+                {/* Bottom meeting controls */}
+                <div className="meeting-toolbar">
 
-                <Button
-                    variant="contained"
-                    onClick={toggleVideo}
-                >
-                    {isVideoOn ? "Turn Camera Off" : "Turn Camera On"}
-                </Button>
+                    <IconButton
+                        onClick={toggleVideo}
+                        title="Toggle camera"
+                        className="toolbar-button"
+                    >
+                        {isVideoOn ? <VideocamIcon /> : <VideocamOffIcon />}
+                    </IconButton>
+
+                    <IconButton
+                        onClick={leaveMeeting}
+                        title="Leave meeting"
+                        className="leave-button"
+                    >
+                        <CallEndIcon />
+                    </IconButton>
+
+                    <IconButton
+                        onClick={toggleAudio}
+                        title="Toggle microphone"
+                        className="toolbar-button"
+                    >
+                        {isAudioOn ? <MicIcon /> : <MicOffIcon />}
+                    </IconButton>
+
+                    <IconButton
+                        onClick={isScreenSharing ? stopScreenShare : startScreenShare}
+                        title="Toggle screen sharing"
+                        className="toolbar-button"
+                    >
+                        {isScreenSharing
+                            ? <StopScreenShareIcon />
+                            : <ScreenShareIcon />
+                        }
+                    </IconButton>
+
+                    <IconButton
+                        onClick={() => setModal(prev => !prev)}
+                        title="Toggle chat"
+                        className="toolbar-button"
+                    >
+                        <ChatIcon />
+                    </IconButton>
+
+                </div>
+
             </div>
 
-            <div>
-                {Object.entries(remoteStreams).map(([socketId, stream]) => (
-                    <RemoteVideo
-                        key={socketId}
-                        stream={stream}
-                    />
-                ))}
-            </div>
+        )}
 
-        </div>
-    );
-
+    </div>
+);
 }

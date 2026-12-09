@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
 
 let connections = {};  //Keeps track of connected users and their socket IDs.
+let usernames = {};  //This object will store usernames using Socket IDs as keys
 let messages = {};    //Stores messages associated with a meeting or room.
 let timeOnline = {};  //Tracks when users joined, so we can calculate their online duration.
 
@@ -24,24 +25,36 @@ export const connectToSocket = (server) => {
 
         console.log("User CONNECTED :", socket.id);
 
-        socket.on("join-call", (path) => {  //The backend listens for a custom event called "join-call". This event is sent by the frontend when a user wants to join a particular call.
+        socket.on("join-call", (path, username) => {  //The backend listens for a custom event called "join-call". This event is sent by the frontend when a user wants to join a particular call.
 
             if (connections[path] === undefined) {
                 connections[path] = []
             }
-            connections[path].push(socket.id)
+            //connections[path].push(socket.id)    //Can potentially add the same socket ID more than once.
+            if (!connections[path].includes(socket.id)) {  //This prevents duplicate participant entries.
+                connections[path].push(socket.id);
+                usernames[socket.id] = username;    //This associates the username with the participant's Socket ID.
+            }
+            
 
             timeOnline[socket.id] = new Date();
 
-            // connections[path].forEach(elem => {
-            //     io.to(elem)
-            // })
 
             for (let a = 0; a < connections[path].length; a++) {
                 if (connections[path][a] !== socket.id) {
-                    io.to(connections[path][a]).emit("user-joined", socket.id, connections[path]);     
+                    io.to(connections[path][a]).emit("user-joined", socket.id, connections[path],  username);
                 }
             }
+
+            socket.emit(       //Send existing participants' information to the new participant
+    "existing-users",
+    connections[path]
+        .filter(id => id !== socket.id)
+        .map(id => ({
+            socketId: id,
+            username: usernames[id]
+        }))
+);
 
             if (messages[path] !== undefined) {               //Sending previous chat messages to a newly joined user
                 for (let a = 0; a < messages[path].length; ++a) {
@@ -87,37 +100,76 @@ export const connectToSocket = (server) => {
 
         })
 
+        // socket.on("disconnect", () => {
+
+        //     var diffTime = Math.abs(timeOnline[socket.id] - new Date())
+
+        //     var key
+
+        //     for (const [k, v] of JSON.parse(JSON.stringify(Object.entries(connections)))) {
+
+        //         for (let a = 0; a < v.length; ++a) {
+        //             if (v[a] === socket.id) {
+        //                 key = k
+
+        //                 for (let a = 0; a < connections[key].length; ++a) {
+        //                     io.to(connections[key][a]).emit('user-left', socket.id)
+        //                 }
+
+        //                 var index = connections[key].indexOf(socket.id)
+
+        //                 connections[key].splice(index, 1)
+
+
+        //                 if (connections[key].length === 0) {
+        //                     delete connections[key]
+        //                 }
+        //             }
+        //         }
+
+        //     }
+
+
+        // })
+        // i was modifying the participant array while iterating through a copied version of the connections.
+        //This makes the existing nested-loop cleanup unnecessarily complicated and can cause incorrect removal when duplicate socket IDs exist
+
+
         socket.on("disconnect", () => {
 
-            var diffTime = Math.abs(timeOnline[socket.id] - new Date())
+            for (const [path, participants] of Object.entries(connections)) {
 
-            var key
+                if (participants.includes(socket.id)) {
 
-            for (const [k, v] of JSON.parse(JSON.stringify(Object.entries(connections)))) {
+                    participants.forEach((participantId) => {
 
-                for (let a = 0; a < v.length; ++a) {
-                    if (v[a] === socket.id) {
-                        key = k
-
-                        for (let a = 0; a < connections[key].length; ++a) {
-                            io.to(connections[key][a]).emit('user-left', socket.id)
+                        if (participantId !== socket.id) {
+                            io.to(participantId).emit("user-left", socket.id);
                         }
 
-                        var index = connections[key].indexOf(socket.id)
+                    });
 
-                        connections[key].splice(index, 1)
+                    connections[path] = participants.filter(
+                        (id) => id !== socket.id
+                    );
 
-
-                        if (connections[key].length === 0) {
-                            delete connections[key]
-                        }
+                    if (connections[path].length === 0) {
+                        delete connections[path];
                     }
+
                 }
 
             }
 
+            delete timeOnline[socket.id];
 
-        })
+        });
+
+        // - includes() checks whether the disconnecting user belongs to a meeting.
+        // - forEach() notifies all remaining participants.
+        // - filter() removes the disconnected user's socket ID.
+        // - Empty meeting rooms are deleted.
+        // - timeOnline is cleaned up.
 
 
     })
