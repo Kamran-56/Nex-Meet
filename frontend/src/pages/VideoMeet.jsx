@@ -84,9 +84,11 @@ export default function VideoMeet() {
     let [askForUsername, setAskForUsername] = useState(true);  //Controls whether the username screen is displayed.
     let [username, setUsername] = useState("");  //Stores the entered username.
 
+    const [localStream, setLocalStream] = useState(null);   //we need a variable to hold our local stream
+
 
     const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
-    const [remoteUsers, setRemoteUsers] = useState({});  //This state will map each participant's Socket ID to their username.Created to implement participant names and Socket IDs displayed with each video
+    const [remoteUsers, setRemoteUsers] = useState({});
 
 
     const sendMessage = () => {
