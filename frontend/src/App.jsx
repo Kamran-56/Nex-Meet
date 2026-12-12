@@ -1,25 +1,28 @@
 import './App.css';
+import withAuth from './contexts/withAuth';
 import { Route, BrowserRouter as Router, Routes } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import Authentication from './pages/Authentication';
 import { AuthProvider } from './contexts/authContext';
 import VideoMeet from './pages/VideoMeet';
 
+const ProtectedVideoMeet = withAuth(VideoMeet);
 function App() {
 
   return (
     <>
-    <Router>
-    <AuthProvider>
-    <Routes>
-      <Route  path='/' element={<LandingPage />} />
+      <Router>
+        <AuthProvider>
+          <Routes>
+            <Route path='/' element={<LandingPage />} />
 
-      <Route  path='/auth' element={<Authentication />} />
+            <Route path='/auth' element={<Authentication />} />
 
-      <Route path='/:url' element={<VideoMeet />} />
-    </Routes>
-    </AuthProvider>
-    </Router>
+            {/* <Route path='/:url' element={<VideoMeet />} /> */}
+            <Route path='/:url' element={<ProtectedVideoMeet />} />
+          </Routes>
+        </AuthProvider>
+      </Router>
     </>
   )
 }

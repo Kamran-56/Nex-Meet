@@ -547,33 +547,35 @@ export default function VideoMeet() {
                         onChange={e => {
                             setUsername(e.target.value);
                             setIsTyping(e.target.value.length > 0);
-                        }}
-                        sx={{
-                            input: {
-                                color: "white",
-                                WebkitTextFillColor: "white",
-                            },
-                            label: { color: "white" },
-                            "& label.Mui-focused, & label.MuiInputLabel-shrink": { color: "#ffffff" },
-                            "& .MuiOutlinedInput-root": {
-                                "& fieldset": {
-                                    borderColor: "white"
+                        }
+                        }
+                        sx={
+                            {
+                                input: {
+                                    color: "white",
+                                    WebkitTextFillColor: "white",
                                 },
-                                "&:hover fieldset": {
-                                    borderColor: "white"
+                                label: { color: "white" },
+                                "& label.Mui-focused, & label.MuiInputLabel-shrink": { color: "#ffffff" },
+                                "& .MuiOutlinedInput-root": {
+                                    "& fieldset": {
+                                        borderColor: "white"
+                                    },
+                                    "&:hover fieldset": {
+                                        borderColor: "white"
+                                    },
+                                    "&.Mui-focused fieldset": {
+                                        borderColor: "white"
+                                    },
+                                    "& input:autofill, & input:-webkit-autofill, & input:-webkit-autofill:hover, & input:-webkit-autofill:focus, & input:-webkit-autofill:active": {
+                                        WebkitTextFillColor: "white !important",
+                                        WebkitBoxShadow: "0 0 0 1000px #468ff06e inset !important",
+                                        caretColor: "white",
+                                        transition: "background-color 5000s ease-in-out 0s",
+                                    },
                                 },
-                                "&.Mui-focused fieldset": {
-                                    borderColor: "white"
-                                },
-                                "& input:autofill, & input:-webkit-autofill, & input:-webkit-autofill:hover, & input:-webkit-autofill:focus, & input:-webkit-autofill:active": {
-                                    WebkitTextFillColor: "white !important",
-                                    WebkitBoxShadow: "0 0 0 1000px #468ff06e inset !important",
-                                    caretColor: "white",
-                                    transition: "background-color 5000s ease-in-out 0s",
-                                },
-                            },
 
-                        }}
+                            }}
                     />
 
                     <Button
@@ -585,7 +587,7 @@ export default function VideoMeet() {
                             borderColor: isTyping ? "skyblue" : "white",
                             backgroundColor: isTyping ? "#0485ee" : "transparent",
                             "&:hover": {
-                                backgroundColor: isTyping ? "#00aeff" : "rgba(255,255,255,0.1)",
+                                backgroundColor: isTyping ? "#00aeff" : "rgba(131, 54, 54, 0.1)",
                                 borderColor: "#79d5ff"
                             },
                             "&.Mui-disabled": {
