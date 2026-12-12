@@ -77,21 +77,16 @@ export default function VideoMeet() {
     let [messages, setMessages] = useState([]);
     let [message, setMessage] = useState("");
     let [newMessages, setNewMessages] = useState(3);
-let [showModal, setModal] = useState(false);
-const [isTyping, setIsTyping] = useState(false);
+    let [showModal, setModal] = useState(false);
+    const [isTyping, setIsTyping] = useState(false);
 
     //. Username states
     let [askForUsername, setAskForUsername] = useState(true);  //Controls whether the username screen is displayed.
     let [username, setUsername] = useState("");  //Stores the entered username.
 
-    let [videos, setVideos] = useState([]);    //This state stores video streams received from other participants.
-    //React will use this array to render multiple remote video elements.
-
-    const [localStream, setLocalStream] = useState(null);   //we need a variable to hold our local stream
-
 
     const [remoteStreams, setRemoteStreams] = useState({}); //to store remote streams for multiple participants
-    const [remoteUsers, setRemoteUsers] = useState({});
+    const [remoteUsers, setRemoteUsers] = useState({});  //This state will map each participant's Socket ID to their username.Created to implement participant names and Socket IDs displayed with each video
 
 
     const sendMessage = () => {
@@ -240,10 +235,10 @@ const [isTyping, setIsTyping] = useState(false);
 
 
         socketRef.current.on("user-joined", async (id, clients, joinedUsername) => {
-    setRemoteUsers(prev => ({
-        ...prev,
-        [id]: joinedUsername
-    }));
+            setRemoteUsers(prev => ({
+                ...prev,
+                [id]: joinedUsername
+            }));
             console.log("User joined:", id);
             console.log("Participants:", clients);
 
@@ -261,14 +256,14 @@ const [isTyping, setIsTyping] = useState(false);
         });
 
         socketRef.current.on("existing-users", (users) => {   //When someone joins a meeting, they also need to know the names and IDs of participants who were already there
-    const usersObject = {};
+            const usersObject = {};
 
-    users.forEach(({ socketId, username }) => {
-        usersObject[socketId] = username;
-    });
+            users.forEach(({ socketId, username }) => {
+                usersObject[socketId] = username;
+            });
 
-    setRemoteUsers(usersObject);
-});
+            setRemoteUsers(usersObject);
+        });
 
 
         socketRef.current.on("user-left", (id) => {
@@ -285,10 +280,10 @@ const [isTyping, setIsTyping] = useState(false);
             });
 
             setRemoteUsers(prev => {
-    const updatedUsers = { ...prev };
-    delete updatedUsers[id];
-    return updatedUsers;
-});
+                const updatedUsers = { ...prev };
+                delete updatedUsers[id];
+                return updatedUsers;
+            });
 
         });
 
@@ -494,265 +489,270 @@ const [isTyping, setIsTyping] = useState(false);
     };
 
 
-const leaveMeeting = () => {
+    const leaveMeeting = () => {
 
-    localStreamRef.current?.getTracks().forEach((track) => {
-        track.stop();
-    });
+        localStreamRef.current?.getTracks().forEach((track) => {
+            track.stop();
+        });
 
-    screenStreamRef.current?.getTracks().forEach((track) => {
-        track.stop();
-    });
+        screenStreamRef.current?.getTracks().forEach((track) => {
+            track.stop();
+        });
 
-    Object.values(connections).forEach((peerConnection) => {
-    peerConnection.close();
-
-    
-});
-
-connections = {};
-if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-    }
-
-localStreamRef.current = null;
-screenStreamRef.current = null;
-
-if (localVideoref.current) {
-    localVideoref.current.srcObject = null;
-}
-
-setLocalStream(null);
-setRemoteStreams({});
-setRemoteUsers({});
-setVideos([]);
-setIsScreenSharing(false);
-setVideo(undefined);
-setAudio(undefined); //Reset video and audio states when leaving because When reconnecting: getMedia() tries to set video and audio to the same values they already had
-setAskForUsername(true);  //When we set askForUsername to true, React renders the lobby again
-};
+        Object.values(connections).forEach((peerConnection) => {
+            peerConnection.close();
 
 
+        });
 
-    
-return (
-    <div className="meeting-app">
-
-        {askForUsername ? (
-
-            <div className="lobby-container">
-                <h2>Enter into Nex-Meet</h2>
-
-                <TextField
-    label="Username"
-    value={username}
-    onChange={e => {
-        setUsername(e.target.value);
-        setIsTyping(e.target.value.length > 0);
-    }}
-    sx={{
-        input: {
-            color: "white"
-        },
-         label: {
-            color : "white"
-        },
-        "& label.Mui-focused": { color: "white" },
-        "& .MuiOutlinedInput-root": {
-            "& fieldset": {
-                borderColor:"white"
-            },
-            "&:hover fieldset": {
-                borderColor: "white"
-            },
-            "&.Mui-focused fieldset": {
-                borderColor: "white"
-            }
+        connections = {};
+        if (socketRef.current) {
+            socketRef.current.disconnect();
+            socketRef.current = null;
         }
-    }}
-/>
 
-                <Button
-    variant="outlined"
-    onClick={connect}
-    disabled={!username.trim()}
-    sx={{
-        color: "white",
-        borderColor: isTyping ? "skyblue" : "white",
-        backgroundColor: isTyping ? "#0485ee" : "transparent",
-        "&:hover": {
-            backgroundColor: isTyping ? "#00aeff" : "rgba(255,255,255,0.1)",
-            borderColor: "#79d5ff"
-        },
-        "&.Mui-disabled": {
-            color: "white",
-            borderColor: "white"
+        localStreamRef.current = null;
+        screenStreamRef.current = null;
+
+        if (localVideoref.current) {
+            localVideoref.current.srcObject = null;
         }
-    }}
->
-    Connect
-</Button>
-            </div>
 
-        ) : (
+        setLocalStream(null);
+        setRemoteStreams({});
+        setRemoteUsers({});
+        setVideos([]);
+        setIsScreenSharing(false);
+        setVideo(undefined);
+        setAudio(undefined); //Reset video and audio states when leaving because When reconnecting: getMedia() tries to set video and audio to the same values they already had
+        setAskForUsername(true);  //When we set askForUsername to true, React renders the lobby again
+    };
 
-            <div className="meeting-screen">
 
-                {/* Remote participants area */}
-                <div className="meeting-stage">
 
-                    <div className="remote-grid">
 
-                        {Object.entries(remoteStreams).map(([socketId, stream]) => (
+    return (
+        <div className="meeting-app">
 
-                            <div className="video-tile" key={socketId}>
+            {askForUsername ? (
 
-                                <RemoteVideo stream={stream} />
+                <div className="lobby-container">
+                    <h2>Enter into Nex-Meet</h2>
 
-                                <div className="participant-info">
-                                    <span>
-                                        {remoteUsers[socketId] || "Unknown participant"}
-                                    </span>
+                    <TextField
+                        label="Username"
+                        value={username}
+                        onChange={e => {
+                            setUsername(e.target.value);
+                            setIsTyping(e.target.value.length > 0);
+                        }}
+                        sx={{
+                            input: {
+                                color: "white",
+                                WebkitTextFillColor: "white",
+                            },
+                            label: { color: "white" },
+                            "& label.Mui-focused, & label.MuiInputLabel-shrink": { color: "#ffffff" },
+                            "& .MuiOutlinedInput-root": {
+                                "& fieldset": {
+                                    borderColor: "white"
+                                },
+                                "&:hover fieldset": {
+                                    borderColor: "white"
+                                },
+                                "&.Mui-focused fieldset": {
+                                    borderColor: "white"
+                                },
+                                "& input:autofill, & input:-webkit-autofill, & input:-webkit-autofill:hover, & input:-webkit-autofill:focus, & input:-webkit-autofill:active": {
+                                    WebkitTextFillColor: "white !important",
+                                    WebkitBoxShadow: "0 0 0 1000px #468ff06e inset !important",
+                                    caretColor: "white",
+                                    transition: "background-color 5000s ease-in-out 0s",
+                                },
+                            },
 
-                                    <small>ID: {socketId}</small>
+                        }}
+                    />
+
+                    <Button
+                        variant="outlined"
+                        onClick={connect}
+                        disabled={!username.trim()}
+                        sx={{
+                            color: "white",
+                            borderColor: isTyping ? "skyblue" : "white",
+                            backgroundColor: isTyping ? "#0485ee" : "transparent",
+                            "&:hover": {
+                                backgroundColor: isTyping ? "#00aeff" : "rgba(255,255,255,0.1)",
+                                borderColor: "#79d5ff"
+                            },
+                            "&.Mui-disabled": {
+                                color: "white",
+                                borderColor: "white"
+                            }
+                        }}
+                    >
+                        Connect
+                    </Button>
+                </div>
+
+            ) : (
+
+                <div className="meeting-screen">
+
+                    {/* Remote participants area */}
+                    <div className="meeting-stage">
+
+                        <div className="remote-grid">
+
+                            {Object.entries(remoteStreams).map(([socketId, stream]) => (
+
+                                <div className="video-tile" key={socketId}>
+
+                                    <RemoteVideo stream={stream} />
+
+                                    <div className="participant-info">
+                                        <span>
+                                            {remoteUsers[socketId] || "Unknown participant"}
+                                        </span>
+
+                                        <small>ID: {socketId}</small>
+                                    </div>
+
+                                </div>
+
+                            ))}
+
+                        </div>
+
+                        {/* Local video preview */}
+                        <div className="local-video-tile">
+
+                            <video
+                                ref={localVideoref}
+                                autoPlay
+                                muted
+                                playsInline
+                            />
+
+                            <div className="participant-info">
+                                <span>{username} (You)</span>
+                                <small>ID: {socketIdRef.current}</small>
+                            </div>
+
+                        </div>
+
+                        {/* Chat panel */}
+                        {showModal && (
+
+                            <div className="chat-panel">
+
+                                <h3>Meeting Chat</h3>
+
+                                <div className="chat-messages">
+
+                                    {messages.map((item, index) => {
+
+                                        const isMyMessage =
+                                            item.socketIdSender === socketIdRef.current;
+
+                                        return (
+                                            <div
+                                                key={index}
+                                                className={`chat-message ${isMyMessage ? "my-message" : "other-message"
+                                                    }`}
+                                            >
+                                                <strong>
+                                                    {isMyMessage ? "You" : item.sender}
+                                                </strong>
+
+                                                <p>{item.data}</p>
+                                            </div>
+                                        );
+
+                                    })}
+
+                                    <div ref={messagesEndRef} />
+
+                                </div>
+
+                                <div className="chat-input">
+
+                                    <TextField
+                                        value={message}
+                                        onChange={(e) => setMessage(e.target.value)}
+                                        placeholder="Type a message..."
+                                        fullWidth
+                                        size="small"
+                                    />
+
+                                    <Button
+                                        variant="contained"
+                                        onClick={sendMessage}
+                                    >
+                                        Send
+                                    </Button>
+
                                 </div>
 
                             </div>
 
-                        ))}
+                        )}
 
                     </div>
 
-                    {/* Local video preview */}
-                    <div className="local-video-tile">
+                    {/* Bottom meeting controls */}
+                    <div className="meeting-toolbar">
 
-                        <video
-                            ref={localVideoref}
-                            autoPlay
-                            muted
-                            playsInline
-                        />
+                        <IconButton
+                            onClick={toggleVideo}
+                            title="Toggle camera"
+                            className="toolbar-button"
+                        >
+                            {isVideoOn ? <VideocamIcon /> : <VideocamOffIcon />}
+                        </IconButton>
 
-                        <div className="participant-info">
-                            <span>{username} (You)</span>
-                            <small>ID: {socketIdRef.current}</small>
-                        </div>
+                        <IconButton
+                            onClick={leaveMeeting}
+                            title="Leave meeting"
+                            className="leave-button"
+                        >
+                            <CallEndIcon />
+                        </IconButton>
+
+                        <IconButton
+                            onClick={toggleAudio}
+                            title="Toggle microphone"
+                            className="toolbar-button"
+                        >
+                            {isAudioOn ? <MicIcon /> : <MicOffIcon />}
+                        </IconButton>
+
+                        <IconButton
+                            onClick={isScreenSharing ? stopScreenShare : startScreenShare}
+                            title="Toggle screen sharing"
+                            className="toolbar-button"
+                        >
+                            {isScreenSharing
+                                ? <StopScreenShareIcon />
+                                : <ScreenShareIcon />
+                            }
+                        </IconButton>
+
+                        <IconButton
+                            onClick={() => setModal(prev => !prev)}
+                            title="Toggle chat"
+                            className="toolbar-button"
+                        >
+                            <ChatIcon />
+                        </IconButton>
 
                     </div>
 
-                    {/* Chat panel */}
-                    {showModal && (
-
-                        <div className="chat-panel">
-
-                            <h3>Meeting Chat</h3>
-
-                            <div className="chat-messages">
-
-                                {messages.map((item, index) => {
-
-                                    const isMyMessage =
-                                        item.socketIdSender === socketIdRef.current;
-
-                                    return (
-                                        <div
-                                            key={index}
-                                            className={`chat-message ${
-                                                isMyMessage ? "my-message" : "other-message"
-                                            }`}
-                                        >
-                                            <strong>
-                                                {isMyMessage ? "You" : item.sender}
-                                            </strong>
-
-                                            <p>{item.data}</p>
-                                        </div>
-                                    );
-
-                                })}
-
-                                <div ref={messagesEndRef} />
-
-                            </div>
-
-                            <div className="chat-input">
-
-                                <TextField
-                                    value={message}
-                                    onChange={(e) => setMessage(e.target.value)}
-                                    placeholder="Type a message..."
-                                    fullWidth
-                                    size="small"
-                                />
-
-                                <Button
-                                    variant="contained"
-                                    onClick={sendMessage}
-                                >
-                                    Send
-                                </Button>
-
-                            </div>
-
-                        </div>
-
-                    )}
-
                 </div>
 
-                {/* Bottom meeting controls */}
-                <div className="meeting-toolbar">
+            )}
 
-                    <IconButton
-                        onClick={toggleVideo}
-                        title="Toggle camera"
-                        className="toolbar-button"
-                    >
-                        {isVideoOn ? <VideocamIcon /> : <VideocamOffIcon />}
-                    </IconButton>
-
-                    <IconButton
-                        onClick={leaveMeeting}
-                        title="Leave meeting"
-                        className="leave-button"
-                    >
-                        <CallEndIcon />
-                    </IconButton>
-
-                    <IconButton
-                        onClick={toggleAudio}
-                        title="Toggle microphone"
-                        className="toolbar-button"
-                    >
-                        {isAudioOn ? <MicIcon /> : <MicOffIcon />}
-                    </IconButton>
-
-                    <IconButton
-                        onClick={isScreenSharing ? stopScreenShare : startScreenShare}
-                        title="Toggle screen sharing"
-                        className="toolbar-button"
-                    >
-                        {isScreenSharing
-                            ? <StopScreenShareIcon />
-                            : <ScreenShareIcon />
-                        }
-                    </IconButton>
-
-                    <IconButton
-                        onClick={() => setModal(prev => !prev)}
-                        title="Toggle chat"
-                        className="toolbar-button"
-                    >
-                        <ChatIcon />
-                    </IconButton>
-
-                </div>
-
-            </div>
-
-        )}
-
-    </div>
-);
+        </div>
+    );
 }
