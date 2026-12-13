@@ -1,4 +1,5 @@
-import React from 'react'
+import { Link } from 'react-router-dom';
+
 import "../App.css"
 export default function LandingPage() {
     return (
@@ -23,8 +24,10 @@ export default function LandingPage() {
                     </div>
                     <p>Cover a distance by nex-meet video call</p>
                 </div>
-                  <a href="/auth" className='body-btn '>Get Started</a>
-                </section>
+                 <Link to="/auth" className="body-btn">
+    Get Started
+</Link>
+                </section> 
 
                 <div className="body-images">
                     <img src="mobile.png" alt="bg image" className='hero-image' />

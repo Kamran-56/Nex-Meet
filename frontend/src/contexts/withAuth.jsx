@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { Navigate } from "react-router-dom";
+import httpStatus from "http-status";
 import server from "../environment/server.js";
 
 const withAuth = (WrappedComponent) => {
