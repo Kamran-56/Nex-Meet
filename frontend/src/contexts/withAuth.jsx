@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { Navigate } from "react-router-dom";
+import server from "../environment/server.js";
 
 const withAuth = (WrappedComponent) => {
 
@@ -21,7 +22,7 @@ const withAuth = (WrappedComponent) => {
                 }
 
                 try {
-                    await axios.get("http://localhost:3000/api/v1/users/verify", {
+                    await axios.get(`${server}/api/v1/users/verify`, {
                         headers: {
                             Authorization: `Bearer ${token}`
                         }
